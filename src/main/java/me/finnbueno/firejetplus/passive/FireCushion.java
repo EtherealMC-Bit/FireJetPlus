@@ -1,8 +1,11 @@
 package me.finnbueno.firejetplus.passive;
 
 import com.projectkorra.projectkorra.GeneralMethods;
+import com.projectkorra.projectkorra.ProjectKorra;
 import com.projectkorra.projectkorra.ability.AddonAbility;
 import com.projectkorra.projectkorra.ability.PassiveAbility;
+import com.projectkorra.projectkorra.configuration.ConfigManager;
+import com.projectkorra.projectkorra.util.ChatUtil;
 import me.finnbueno.firejetplus.ability.FireJet;
 import me.finnbueno.firejetplus.config.ConfigValue;
 import me.finnbueno.firejetplus.config.ConfigValueHandler;
@@ -12,6 +15,7 @@ import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.permissions.Permission;
 import org.bukkit.util.Vector;
 
@@ -19,6 +23,9 @@ import org.bukkit.util.Vector;
  * @author Finn Bon
  */
 public class FireCushion extends OverriddenFireAbility implements AddonAbility, PassiveAbility {
+
+	private static final String LOOK_DOWN_MESSAGE_KEY = "projectkorra:look_down_message";
+	private static final String DEFAULT_LOOK_DOWN_MESSAGE = "&cYou fail to break your fall with bending. Try looking down as you hit the ground to cushion your fall!";
 
 	private Permission perm;
 
@@ -36,7 +43,12 @@ public class FireCushion extends OverriddenFireAbility implements AddonAbility, 
 
 	public FireCushion(Player player, EntityDamageEvent event) {
 		super(player);
-		if (!bPlayer.canBendIgnoreBinds(this)) {
+		// Another passive already prevented the damage
+		if (event.isCancelled() || !bPlayer.canBendIgnoreBinds(this)) {
+			return;
+		}
+		if (!isLookingDown(player)) {
+			sendLookDownMessage(player);
 			return;
 		}
 		ConfigValueHandler.get().setFields(this);
@@ -59,6 +71,34 @@ public class FireCushion extends OverriddenFireAbility implements AddonAbility, 
 			Vector outward = GeneralMethods.getDirection(center, loc);
 			outward.normalize().multiply(Math.random() * .1).setY(Math.random() * .05);
 			player.getWorld().spawnParticle(fire, loc, 0, outward.getX(), outward.getY(), outward.getZ());
+		}
+	}
+
+	/**
+	 * Mirrors ProjectKorra's shared fall-damage passive rule (PassiveManager#canSoftenFall).
+	 * Read straight from the PK config so this addon doesn't depend on a newer PK jar.
+	 */
+	private static boolean isLookingDown(Player player) {
+		if (!ConfigManager.getConfig().getBoolean("Properties.FallDamagePassives.RequireLookingDown", true)) {
+			return true;
+		}
+		return player.getLocation().getPitch() >= ConfigManager.getConfig().getDouble("Properties.FallDamagePassives.MinimumPitch", 60.0);
+	}
+
+	/**
+	 * Mirrors PassiveManager#sendLookDownMessage. The text comes from ProjectKorra's language.yml, and the
+	 * shared metadata key stops players with several elements from getting the message twice per landing.
+	 */
+	private static void sendLookDownMessage(Player player) {
+		long now = System.currentTimeMillis();
+		if (player.hasMetadata(LOOK_DOWN_MESSAGE_KEY) && now - player.getMetadata(LOOK_DOWN_MESSAGE_KEY).get(0).asLong() < 500) {
+			return;
+		}
+
+		String message = ConfigManager.languageConfig.get().getString("Extras.FallDamagePassives.LookDownMessage", DEFAULT_LOOK_DOWN_MESSAGE);
+		if (!message.isEmpty()) {
+			player.setMetadata(LOOK_DOWN_MESSAGE_KEY, new FixedMetadataValue(ProjectKorra.plugin, now));
+			player.sendMessage(ChatUtil.color(message));
 		}
 	}
 
